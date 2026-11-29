@@ -4,12 +4,17 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.env.Environment;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.hamcrest.Matchers.startsWith;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 @SpringBootTest(properties = {
 		"spring.datasource.url=jdbc:h2:mem:app-test;MODE=MySQL;DB_CLOSE_DELAY=-1",
@@ -23,14 +28,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 		"spring.kafka.listener.auto-startup=false",
 		"spring.ai.google.genai.api-key=test",
 		"spring.security.oauth2.client.registration.google.client-id=test-client",
+		"spring.security.oauth2.client.registration.google.client-secret=test-secret",
 		"app.security.allowed-domain=example.com",
 		"app.outbox.poll-interval-ms=3600000"
 })
 @AutoConfigureMockMvc
+@ActiveProfiles("dev")
 class HelpDeskBotApplicationTests {
 
 	@Autowired
 	private MockMvc mockMvc;
+
+	@Autowired
+	private Environment environment;
 
 	@Test
 	void contextLoads() {
@@ -54,6 +64,17 @@ class HelpDeskBotApplicationTests {
 		mockMvc.perform(get("/actuator/prometheus"))
 				.andExpect(status().isOk())
 				.andExpect(content().string(org.hamcrest.Matchers.containsString("helpdesk_outbox_events")));
+	}
+
+	@Test
+	void devLoginRedirectWorksWithoutAnOtlpCollector() throws Exception {
+		mockMvc.perform(get("/v1/auth/login"))
+				.andExpect(status().isFound())
+				.andExpect(header().string("Location",
+						startsWith("https://accounts.google.com/o/oauth2/v2/auth?client_id=test-client")));
+
+		assertEquals("false",
+				environment.getProperty("management.otlp.tracing.export.enabled"));
 	}
 
 }
