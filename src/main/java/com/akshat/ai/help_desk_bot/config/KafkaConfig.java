@@ -5,6 +5,7 @@ import com.akshat.ai.help_desk_bot.constants.IntegrationConstants;
 import com.akshat.ai.help_desk_bot.event.TicketEvent;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.config.TopicConfig;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -41,6 +42,9 @@ public class KafkaConfig {
     @Value("${app.kafka.replication-factor:1}")
     private int replicationFactor;
 
+    @Value("${app.kafka.min-insync-replicas:1}")
+    private int minInSyncReplicas;
+
     private final KafkaTemplate<String, TicketEvent> kafkaTemplate;
 
     public KafkaConfig(KafkaTemplate<String, TicketEvent> kafkaTemplate) {
@@ -52,6 +56,7 @@ public class KafkaConfig {
         return TopicBuilder.name(ticketCreatedTopic)
                 .partitions(partitions)
                 .replicas(replicationFactor)
+                .config(TopicConfig.MIN_IN_SYNC_REPLICAS_CONFIG, Integer.toString(minInSyncReplicas))
                 .build();
     }
 
@@ -60,6 +65,7 @@ public class KafkaConfig {
         return TopicBuilder.name(ticketUpdatedTopic)
                 .partitions(partitions)
                 .replicas(replicationFactor)
+                .config(TopicConfig.MIN_IN_SYNC_REPLICAS_CONFIG, Integer.toString(minInSyncReplicas))
                 .build();
     }
 
@@ -68,6 +74,7 @@ public class KafkaConfig {
         return TopicBuilder.name(ticketResolvedTopic)
                 .partitions(partitions)
                 .replicas(replicationFactor)
+                .config(TopicConfig.MIN_IN_SYNC_REPLICAS_CONFIG, Integer.toString(minInSyncReplicas))
                 .build();
     }
 
@@ -114,6 +121,7 @@ public class KafkaConfig {
         return TopicBuilder.name(sourceTopic + IntegrationConstants.DEAD_LETTER_SUFFIX)
                 .partitions(partitions)
                 .replicas(replicationFactor)
+                .config(TopicConfig.MIN_IN_SYNC_REPLICAS_CONFIG, Integer.toString(minInSyncReplicas))
                 .build();
     }
 }
