@@ -57,11 +57,18 @@ through the deployment platform's secret manager. Use:
 - MySQL with automated backups, point-in-time recovery, TLS, and a dedicated
   least-privilege application user.
 - Kafka with at least three brokers, replication factor 3, TLS/SASL, durable
-  storage, and retention policies for primary and DLT topics.
+  storage, `min.insync.replicas=2`, and retention policies for primary and DLT
+  topics. The application creates new primary and DLT topics with the configured
+  `KAFKA_MIN_INSYNC_REPLICAS` value (2 by default in production); existing topics
+  must be updated separately by the Kafka operator.
 - An external load balancer that terminates TLS and only forwards to the
   ingress. Do not publish the app container's 9191 port directly.
-- A protected OTLP collector and Prometheus scrape path. The ingress blocks
-  `/actuator/**`; allow Prometheus access only on a private monitoring network.
+- A protected OTLP collector and Prometheus scrape path. The production Compose
+  file intentionally connects to externally managed telemetry via
+  `OTEL_EXPORTER_OTLP_ENDPOINT`; it does not deploy an OTel collector. The
+  local Compose stack includes an OTel Collector, Jaeger, and Prometheus for
+  development. The ingress blocks `/actuator/**`; allow Prometheus access only
+  on a private monitoring network.
 - A distributed/API-gateway rate limiter for multi-replica deployments. The
   included Nginx limiter is per proxy process and is a useful local/edge
   safeguard, not a shared quota across multiple ingress replicas.

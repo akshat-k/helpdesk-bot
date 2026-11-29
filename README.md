@@ -206,7 +206,7 @@ src/
 │               └── ticket-resolved.html
 ├── .env                                         # Local secrets (never commit)
 ├── .gitignore
-├── docker-compose.yml                           # Local MySQL + single-node Kafka
+├── docker-compose.yml                           # Local MySQL, Kafka, OTel, Jaeger, Prometheus
 ├── docker-compose.prod.yml                      # Hardened app + rate-limited ingress
 ├── integrations/                                # Reusable JS/TS client and MCP server
 ├── monitoring/                                  # Prometheus scrape and alert rules
@@ -254,11 +254,12 @@ novadesk-ui/
 
 ## Setup & Configuration
 
-### 1. Start local infrastructure (MySQL + Kafka)
+### 1. Start local infrastructure and observability
 
-Docker Compose runs both services with persistent named volumes. The included
-credentials are for local development only; override them with a local `.env`
-file before starting the services if needed.
+Docker Compose runs MySQL and Kafka with persistent named volumes, plus
+OpenTelemetry Collector, Jaeger, and Prometheus for local observability. The
+included credentials are for local development only; override them with a
+local `.env` file before starting the services if needed.
 
 ```bash
 docker compose up -d
@@ -269,6 +270,15 @@ The backend connects to MySQL at `localhost:3307` using the `helpdesk` applicati
 user and to Kafka at `localhost:9093`. To stop the services without deleting
 their data, run `docker compose down`. To intentionally remove local database
 and Kafka data as well, run `docker compose down -v`.
+
+The local stack also starts an OpenTelemetry Collector at `localhost:4318`
+(OTLP/HTTP) and `localhost:4317` (OTLP/gRPC), Jaeger at
+`http://localhost:16686` for traces, and Prometheus at
+`http://localhost:9090` for metrics. Prometheus scrapes the locally running
+backend at `host.docker.internal:9191`; start the backend to make that target
+healthy. The collector forwards traces to Jaeger and logs a debug copy.
+Database, Kafka, and observability ports are bound to loopback for local
+development.
 
 The database and Kafka addresses and credentials can be overridden with
 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, and `KAFKA_BOOTSTRAP_SERVERS` when
@@ -410,13 +420,16 @@ VITE_API_URL=http://localhost:9191
 ### Backend
 
 ```bash
-# Start Kafka
+# Start local database, Kafka, and observability services
 docker compose up -d
 
 # Build and run
 mvn clean install
-mvn spring-boot:run -Dspring-boot.run.profiles=dev
+mvn spring-boot:run
 ```
+
+The local default Spring profile is `dev`, which enables the local Google
+sign-in helper. Production deployments explicitly activate the `prod` profile.
 
 ### Frontend
 
