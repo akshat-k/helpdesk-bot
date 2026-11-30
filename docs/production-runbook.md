@@ -14,12 +14,78 @@ not modify production tables.
   version `1` exactly once using deployment secrets, then deploy the new
   version. The baseline does not alter application rows. Confirm the
   `flyway_schema_history` row and run a restore rehearsal before rollout.
-- New changes must use monotonically increasing `V2__...sql` migrations. Never
+- New changes must use monotonically increasing Flyway versions. The shared
+  document feature adds `V3__shared_documents.sql`; never
   edit a migration already applied in an environment.
 
 Before upgrading, take a point-in-time database snapshot and confirm the
 application image can start with `ddl-auto=validate`. If validation fails,
 stop the rollout; do not switch DDL back to `update`.
+
+The PDF feature also uses a separate PostgreSQL database with pgvector. Before
+deploying it, provision the `vector` extension and apply
+`monitoring/postgres-init.sql` using a role with permission to create the
+extension and schema objects. Set `RAG_DB_URL`, `RAG_DB_USERNAME`, and
+`RAG_DB_PASSWORD` from the deployment secret manager. The vector column is
+`VECTOR(768)` by default; changing `RAG_EMBEDDING_DIMENSIONS` requires an
+explicit vector-table/index migration and a full embedding re-ingestion. The
+application intentionally keeps this PostgreSQL connection pool separate from
+Spring's primary MySQL datasource.
+
+Existing local Postgres volumes are not initialized again when Compose files
+change. Back up the volume and provision the extension/table/index explicitly
+before upgrading an existing deployment.
+
+## Shared PDF knowledge base
+
+The upload API writes PDFs to a private S3-compatible bucket using multipart
+presigned URLs. Create a dedicated bucket and least-privilege application
+credentials. Permit multipart create/upload/complete/abort, object head/get/
+delete, and bucket CORS administration only for the provisioning identity.
+Configure production bucket CORS with the deployed UI origins and expose the
+`ETag` response header; the backend does not proxy PDF bytes through its REST
+API. Keep `S3_PRESIGN_ENDPOINT_URL` reachable by browsers when using a private
+or custom S3-compatible endpoint, and do not expose storage credentials to the
+client.
+
+The application aborts abandoned multipart uploads after
+`DOCUMENT_UPLOAD_EXPIRATION_HOURS` (24 by default). Also configure an S3
+lifecycle rule to abort incomplete multipart uploads after an appropriate
+retention window, so uploads are cleaned up if the application is unavailable.
+
+The 2 GiB maximum is configured by `DOCUMENT_MAX_SIZE_BYTES`. It is not a
+capacity recommendation: each concurrent ingestion worker downloads the
+entire object and PDFBox may create additional temporary data. The production
+Compose service mounts `/var/lib/helpdesk/document-processing` as a writable
+named volume and configures the JVM temporary directory there. Provision
+sufficient disk for at least twice the maximum document size per concurrent
+worker by default (`DOCUMENT_PROCESSING_SPACE_MULTIPLIER=2`) and alert on
+volume utilization.
+Tune `DOCUMENT_INGESTION_WORKERS`, `DOCUMENT_INGESTION_QUEUE_CAPACITY`,
+`RAG_EMBEDDING_BATCH_SIZE`, `RAG_DB_POOL_MAX_SIZE`, and the application memory
+and CPU limits against PDF complexity, model quotas, and database capacity.
+Never use an ephemeral 64 MiB `/tmp` mount for PDF processing.
+
+Processing is asynchronous through the MySQL document outbox and Kafka.
+Monitor the document outbox's pending/dead rows, document status counts,
+worker logs, Kafka consumer lag, S3 errors, Postgres connectivity, and
+Gemini embedding failures. The recovery job republishes queued documents that
+remain unclaimed and recovers stale processing leases; its
+`DOCUMENT_INGESTION_RECOVERY_STALE_MINUTES` must exceed expected worker
+heartbeat gaps. Poison Kafka messages are routed to
+`<DOCUMENT_INGESTION_TOPIC>.DLT`; inspect and replay them using the approved
+Kafka procedure. Reprocessing is idempotent by document/page/chunk key.
+Allowlisted operators (`OPS_ADMIN_SUBJECTS`) can retry a failed document using
+`POST /v1/admin/documents/{documentId}/retry` after inspecting the failure and
+confirming its source object remains available.
+
+The extractor handles embedded PDF text only. Image-only/scanned PDFs fail
+with an OCR-required status; deploy an approved OCR pipeline before accepting
+those documents. Treat uploaded PDFs and retrieved passages as untrusted
+content. Apply data-retention, access, encryption, and provider data-handling
+policies to both source files and embeddings. Shared documents are visible to
+all authenticated company users; escalation creates a ticket owned by the
+question's caller.
 
 ## Outbox and dead-letter operations
 
@@ -72,6 +138,8 @@ through the deployment platform's secret manager. Use:
 - A distributed/API-gateway rate limiter for multi-replica deployments. The
   included Nginx limiter is per proxy process and is a useful local/edge
   safeguard, not a shared quota across multiple ingress replicas.
+- A managed S3-compatible object store and a separately sized PostgreSQL
+  cluster with pgvector. Neither is included in the production Compose stack.
 
 The production Spring profile requires external database, Kafka, OAuth,
 company-domain, mail, OTLP, and explicit CORS settings. Replica counts should

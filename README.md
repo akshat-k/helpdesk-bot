@@ -139,6 +139,7 @@ NovaDesk: "Ticket #1042 has been raised. Our team will pick it up shortly."
 - **Duplicate ticket prevention** — idempotency check before every create
 - **Conversation metadata** — tracks all sessions per user with timestamps
 - **Async email notifications** — Kafka-driven HTML emails on ticket create, update, resolve
+- **Shared PDF knowledge base** — multipart S3-compatible uploads, asynchronous Kafka ingestion, pgvector retrieval, cited answers, and ticket escalation
 - **React UI** — ChatGPT-style dark interface with sidebar, typing indicator, conversation history
 - **Swagger UI** — auto-generated API documentation
 - **Secret management** — all credentials loaded from environment variables, never hardcoded
@@ -280,6 +281,14 @@ healthy. The collector forwards traces to Jaeger and logs a debug copy.
 Database, Kafka, and observability ports are bound to loopback for local
 development.
 
+Shared-PDF RAG adds PostgreSQL with pgvector on `localhost:5433`, MinIO's S3
+API on `localhost:9000`, and the MinIO console on `http://localhost:9001`.
+Compose creates the `helpdesk-documents` bucket and applies browser CORS rules
+for the local Vite origins. The local backend defaults match these services.
+Use `docker compose ps` and wait for `postgres-rag` and `minio-init` to finish
+before uploading documents. `minio-init` only configures the bucket; the app
+does not expose MinIO credentials to users.
+
 The database and Kafka addresses and credentials can be overridden with
 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, and `KAFKA_BOOTSTRAP_SERVERS` when
 running the backend. Compose also accepts `MYSQL_PORT`, `MYSQL_DATABASE`,
@@ -331,6 +340,19 @@ ALLOWED_DOMAIN=your-company.com
 # Mail
 MAIL_USERNAME=your-email@gmail.com
 MAIL_PASSWORD=yourapppasword
+
+# Shared PDF RAG (local defaults shown)
+RAG_DB_URL=jdbc:postgresql://localhost:5433/helpdesk_rag
+RAG_DB_USERNAME=helpdesk_rag
+RAG_DB_PASSWORD=rag_local_only
+S3_ENDPOINT_URL=http://localhost:9000
+S3_PRESIGN_ENDPOINT_URL=http://localhost:9000
+S3_ACCESS_KEY=helpdesk_minio
+S3_SECRET_KEY=minio_local_only
+DOCUMENT_BUCKET=helpdesk-documents
+RAG_EMBEDDING_MODEL=gemini-embedding-001
+RAG_EMBEDDING_DIMENSIONS=768
+DOCUMENT_MAX_SIZE_BYTES=2147483648
 
 # App
 AUTH_REDIRECT_URI=http://localhost:9191/v1/auth/callback
@@ -480,6 +502,48 @@ Operator routes are separately allowlisted by the Google `sub` values in
 `OPS_ADMIN_SUBJECTS`: `GET /v1/admin/outbox/dead` lists dead events and
 `POST /v1/admin/outbox/dead/{eventId}/replay` requeues one after investigation.
 The response omits serialized payloads.
+
+### Shared PDF knowledge base
+
+Authenticated company users can upload a PDF once and query it from any
+authenticated account. The uploader starts a multipart upload with
+`POST /v1/documents/uploads` (`fileName`, `sizeBytes`), requests each
+presigned part URL at
+`POST /v1/documents/uploads/{documentId}/parts/{partNumber}/url`, uploads the
+part bytes directly to the returned S3 URL, and completes with
+`POST /v1/documents/uploads/{documentId}/complete` using the ordered S3 part
+numbers and ETags. The response includes the document ID and current
+`UPLOADING`, `QUEUED`, `PROCESSING`, `READY`, or `FAILED` status. Use
+`GET /v1/documents/{documentId}` to poll it and `GET /v1/documents?page=0&size=20`
+to browse the shared library (page size is capped at 100).
+
+Ask a question with `POST /v1/knowledge/questions` and a JSON body such as
+`{"question":"How do I reset my VPN password?"}`. The response contains an
+answer and document/page citations. If it does not resolve the issue, call
+`POST /v1/knowledge/questions/{questionId}/escalate`; this creates a ticket
+owned by the caller and returns the same ticket on repeated escalation calls.
+Every endpoint uses the normal Google ID-token bearer authentication.
+
+The local PostgreSQL schema (`monitoring/postgres-init.sql`) creates the
+pgvector extension and `VECTOR(768)` chunk/index tables on a **fresh** volume.
+For managed PostgreSQL, provision pgvector and apply that SQL once using a
+database role allowed to create the extension and objects. Existing Docker
+volumes do not rerun initialization scripts. Keep
+`RAG_EMBEDDING_DIMENSIONS` synchronized with both the embedding provider and
+the vector column; changing dimensions requires a deliberate data/index
+migration and re-ingestion.
+
+The 2 GiB limit is a maximum, not a recommended document size: allow adequate
+temporary disk capacity for each concurrent worker, including a full PDF
+download and PDFBox temporary data, and size `DOCUMENT_INGESTION_WORKERS`
+against CPU, memory, disk, Gemini quota, and PostgreSQL limits. The worker
+extracts embedded text only; scanned/image-only PDFs require OCR before
+upload. Configure production S3 bucket CORS for the actual UI origin and
+expose the `ETag` response header so browser clients can complete multipart
+uploads. Incomplete multipart uploads expire after 24 hours by default; set an
+S3 lifecycle rule to abort incomplete uploads as a secondary cleanup measure.
+Allowlisted operators can retry a failed document with
+`POST /v1/admin/documents/{documentId}/retry` after resolving the logged cause.
 
 ## Integrations
 
@@ -683,3 +747,5 @@ Date fields (`createdAt`, `updatedAt`) are always set by `@PrePersist`/`@PreUpda
 - Local Kafka uses one broker and replication factor 1; production requires a multi-broker cluster and replication factor 3
 - Nginx request limits are local to one proxy process; use an API gateway with shared/distributed quotas when horizontally scaling ingress
 - Email notifications are at-least-once; SMTP acceptance followed by a process crash can cause a duplicate
+- PDF ingestion stores source files in S3-compatible object storage and embeddings in PostgreSQL/pgvector; size these independently from MySQL and Kafka
+- PDF text extraction does not include OCR for scanned or image-only documents

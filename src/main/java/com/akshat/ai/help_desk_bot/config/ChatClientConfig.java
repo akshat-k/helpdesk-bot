@@ -26,4 +26,11 @@ public class ChatClientConfig {
                 .defaultAdvisors(new SimpleLoggerAdvisor()) // ← no memory advisor
                 .build();
     }
+
+    @Bean("DocumentQaChatClient")
+    public ChatClient documentQaChatClient(ChatModel chatModel) {
+        return ChatClient.builder(chatModel)
+                .defaultAdvisors(new SimpleLoggerAdvisor())
+                .build();
+    }
 }
