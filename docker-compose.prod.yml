@@ -19,6 +19,22 @@ services:
       KAFKA_REPLICATION_FACTOR: ${KAFKA_REPLICATION_FACTOR:-3}
       KAFKA_MIN_INSYNC_REPLICAS: ${KAFKA_MIN_INSYNC_REPLICAS:-2}
       KAFKA_PARTITIONS: ${KAFKA_PARTITIONS:-6}
+      DOCUMENT_BUCKET: ${DOCUMENT_BUCKET:?Set the pre-provisioned S3 bucket}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}
+      S3_PRESIGN_ENDPOINT_URL: ${S3_PRESIGN_ENDPOINT_URL:-}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      S3_PATH_STYLE_ACCESS: ${S3_PATH_STYLE_ACCESS:-false}
+      RAG_DB_URL: ${RAG_DB_URL:?Set the managed PostgreSQL URL with TLS enabled}
+      RAG_DB_USERNAME: ${RAG_DB_USERNAME:?Set RAG_DB_USERNAME from a secret manager}
+      RAG_DB_PASSWORD: ${RAG_DB_PASSWORD:?Set RAG_DB_PASSWORD from a secret manager}
+      RAG_DB_POOL_MAX_SIZE: ${RAG_DB_POOL_MAX_SIZE:-5}
+      RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-gemini-embedding-001}
+      RAG_EMBEDDING_DIMENSIONS: ${RAG_EMBEDDING_DIMENSIONS:-768}
+      DOCUMENT_MAX_SIZE_BYTES: ${DOCUMENT_MAX_SIZE_BYTES:-2147483648}
+      DOCUMENT_PROCESSING_TEMP_DIR: /var/lib/helpdesk/document-processing
+      DOCUMENT_PROCESSING_SPACE_MULTIPLIER: ${DOCUMENT_PROCESSING_SPACE_MULTIPLIER:-2}
       GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY from a secret manager}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?Set GOOGLE_CLIENT_ID}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?Set GOOGLE_CLIENT_SECRET from a secret manager}
@@ -38,6 +54,8 @@ services:
     read_only: true
     tmpfs:
       - /tmp:size=64m,noexec,nosuid
+    volumes:
+      - document_processing:/var/lib/helpdesk/document-processing
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -87,3 +105,6 @@ services:
 
 networks:
   internal:
+
+volumes:
+  document_processing:

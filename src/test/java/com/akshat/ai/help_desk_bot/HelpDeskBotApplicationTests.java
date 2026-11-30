@@ -26,11 +26,20 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 		"spring.flyway.enabled=false",
 		"spring.kafka.admin.auto-create=false",
 		"spring.kafka.listener.auto-startup=false",
+		"management.endpoint.health.group.readiness.include=readinessState,db",
+		"app.rag.health.enabled=false",
 		"spring.ai.google.genai.api-key=test",
+		"spring.ai.google.genai.embedding.api-key=test",
 		"spring.security.oauth2.client.registration.google.client-id=test-client",
 		"spring.security.oauth2.client.registration.google.client-secret=test-secret",
 		"app.security.allowed-domain=example.com",
-		"app.outbox.poll-interval-ms=3600000"
+		"app.outbox.poll-interval-ms=3600000",
+		"app.documents.outbox.poll-interval-ms=3600000",
+		"app.documents.outbox.initial-delay-ms=3600000",
+		"app.documents.recovery-poll-interval-ms=3600000",
+		"app.documents.recovery-initial-delay-ms=3600000",
+		"app.documents.upload-cleanup-interval-ms=3600000",
+		"app.documents.upload-cleanup-initial-delay-ms=3600000"
 })
 @AutoConfigureMockMvc
 @ActiveProfiles("dev")
@@ -52,6 +61,9 @@ class HelpDeskBotApplicationTests {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.info.version").value("v1"))
 				.andExpect(jsonPath("$.paths['/v1/tickets']").exists())
+				.andExpect(jsonPath("$.paths['/v1/documents']").exists())
+				.andExpect(jsonPath("$.paths['/v1/knowledge/questions']").exists())
+				.andExpect(jsonPath("$.paths['/v1/admin/documents/{documentId}/retry']").exists())
 				.andExpect(jsonPath("$.paths['/v1/admin/outbox/dead']").exists());
 	}
 

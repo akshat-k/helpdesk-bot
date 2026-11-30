@@ -43,15 +43,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Testcontainers
 @SpringBootTest(properties = {
         "spring.ai.google.genai.api-key=test",
+        "spring.ai.google.genai.embedding.api-key=test",
         "spring.security.oauth2.client.registration.google.client-id=test-client",
         "app.security.allowed-domain=example.com",
         "spring.jpa.hibernate.ddl-auto=validate",
         "spring.flyway.enabled=true",
         "spring.flyway.baseline-on-migrate=false",
         "spring.kafka.listener.auto-startup=false",
+        "management.endpoint.health.group.readiness.include=readinessState,db",
+        "app.rag.health.enabled=false",
         "app.kafka.partitions=1",
         "app.kafka.replication-factor=1",
-        "app.outbox.poll-interval-ms=3600000"
+        "app.outbox.poll-interval-ms=3600000",
+        "app.documents.outbox.poll-interval-ms=3600000",
+        "app.documents.outbox.initial-delay-ms=3600000",
+        "app.documents.recovery-poll-interval-ms=3600000",
+        "app.documents.recovery-initial-delay-ms=3600000",
+        "app.documents.upload-cleanup-interval-ms=3600000",
+        "app.documents.upload-cleanup-initial-delay-ms=3600000"
 })
 class OutboxKafkaIT {
 
